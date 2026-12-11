@@ -13,7 +13,12 @@ from orm import (
     products_without_discount,
     create_customers,
     get_unique_city,
-    top_three_products_by_price
+    top_three_products_by_price,
+    total_price_stock,
+    price_after_discount,
+    status_stock,
+    reserve_email,
+    create_departments
 )
 
 # create_tables()
@@ -31,9 +36,14 @@ create_tables()
 
 create_products()
 create_customers()
+create_departments()
 # products_in_range()
 # products_by_categories()
 # products_startwith_A()
 # products_without_discount()
 # get_unique_city()
-top_three_products_by_price()
+# top_three_products_by_price()
+# total_price_stock()
+# price_after_discount()
+# status_stock()
+reserve_email()

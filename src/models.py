@@ -97,3 +97,27 @@ class Customers(Base):
     __table_args__ = (
         CheckConstraint("active IN (0, 1)", name="possible_active"),
     )
+
+
+class Department(Base):
+    __tablename__ = "departments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+
+
+class Employees(Base):
+    __tablename__ = "employees"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    department_id: Mapped[int | None] = mapped_column(ForeignKey("departments.id", ondelete="CASCADE"))
+    manager_id: Mapped[int | None] = mapped_column(ForeignKey("manager.id", ondelete="CASCADE"))
+    salary: Mapped[Decimal] = mapped_column(nullable=False)
+    hire_date: Mapped[str] = mapped_column(String(200))
+    active: Mapped[int] = mapped_column(default=0)
+    city: Mapped[str] = mapped_column(String(100))
+
+    __table_args__ = (
+         CheckConstraint("active IN (0, 1)", name="possible_active"),
+    )
