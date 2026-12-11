@@ -1,0 +1,255 @@
+from sqlalchemy import text, select, func, Integer, cast, and_, or_
+from database import async_engine, sync_engine, sync_factory
+from models import metadata_obj, workers_table, Workers, Base, Resume, Products, Customers
+from sqlalchemy import insert
+from sqlalchemy.orm import aliased, joinedload, selectinload
+ 
+resumes = [
+    {"title": "Python Backend developer", "compensation": 65000, "workload": "fulltime", "worker_id": 1},
+    {"title": "AI Engineer", "compensation": 120000, "workload": "fulltime", "worker_id": 2},
+    {"title": "Python Engineer", "compensation": 100000, "workload": "fulltime", "worker_id": 1},
+    {"title": "Python Developer", "compensation": 90000, "workload": "parttime", "worker_id": 3},
+    {"title": "Frontend Developer", "compensation": 85000, "workload": "fulltime", "worker_id": 4},
+    {"title": "Data Engineer", "compensation": 135000, "workload": "parttime", "worker_id": 5},
+]
+
+workers = [
+    {"id": 1, "username": "Bobr"},
+    {"id": 2, "username": "Vlad"},
+    {"id": 3, "username": "Grisha"},
+    {"id": 4, "username": "Vladimir"},
+    {"id": 5, "username": "Vitalya"},
+]
+
+def create_tables():
+    Base.metadata.drop_all(sync_engine) # удалим все таблицы(как бы заново создаем каждый раз наши таблицы)
+    Base.metadata.create_all(sync_engine) # создаест все наши таблицы 
+
+
+def insert_data_orm():
+    with sync_factory() as session:
+        for worker in workers:
+            result = Workers(id=worker["id"], username=worker["username"])
+            session.add(result)
+
+        session.commit()
+
+
+def insert_resume_data():
+    with sync_factory() as session:
+        for resume in resumes:
+            result = Resume(
+                title=resume["title"],
+                compensation=resume["compensation"],
+                workload=resume["workload"],
+                worker_id=resume["worker_id"]
+            )
+            session.add(result)
+        session.commit()
+
+
+
+def select_workers(worker_id: int):
+    with sync_factory() as session:
+        # query = session.get(Workers, worker_id)
+        query = select(Workers)
+        worker = session.execute(query)
+        result = worker.scalars().all() 
+        print(f'result={result}')
+
+
+def update_worker(worker_id: int, new_username: str):
+    with sync_factory() as session:
+        query = session.get(Workers, worker_id)
+        query.username = new_username
+
+        session.refresh()
+        session.commit()
+
+
+def select_resumes_avg_compensation(like_language: str = 'Python'):
+    """
+    select workload, avg(compensation)::int as avg_compensation
+    from resume
+    where title like '%Python%' and compensation > 40000
+    group by workload
+    having avg(compensation)::int > 70000
+    """
+    with sync_factory() as session:
+        query = (
+            select(
+                Resume.workload,
+                cast(func.avg(Resume.compensation), Integer).label("avg_compensation")
+            )
+            .select_from(Resume)
+            .where(and_(
+                Resume.title.contains(like_language),
+                Resume.compensation > 40000
+            ))
+            .group_by(Resume.workload)
+            .having(cast(func.avg(Resume.compensation), Integer) > 70000)
+        )
+        print(query.compile(compile_kwargs={"litarel_binds": True}))
+        resumes = session.execute(query)
+        result = resumes.all()
+        print(result)
+
+
+def join_cte_window():
+    """
+    with helper2 as (
+        select *, r.compensation - avg_workload_compensation as compensation_deff
+        from (select w.id, w.username, r.compensation, r.workload,
+        avg(r.compensation) over (partition by r.workload)::int as avg_workload_compensation
+        from resume r
+        inner join workers w on r.worker_id = w.id) helper
+    )
+    select * from helper2
+    order by compensation_deff desc
+    """
+    with sync_factory() as session:
+            r = aliased(Resume)
+            w = aliased(Workers)
+
+            subq = (
+                select(
+                    w.id, 
+                    w.username, 
+                    r.compensation, 
+                    r.workload,
+                    func.avg(r.compensation).over(partition_by=r.workload).cast(Integer).label("avg_workload_compensation")
+                )
+                .join(w, r.worker_id == w.id).subquery("helper1")
+            )
+            cte = (
+                select(
+                subq.c.id,
+                subq.c.username,
+                subq.c.compensation,
+                subq.c.workload,
+                subq.c.avg_workload_compensation,
+                (subq.c.compensation - subq.c.avg_workload_compensation).label("compensation_deff")
+                )
+                .cte("helper2")
+            )
+            query = (
+                select(cte).order_by(cte.c.compensation_deff.desc())
+            )
+
+            result = session.execute(query)
+            res = result.all()
+            print(f'result={res}')
+
+
+def lazy_get_workers_with_resume():
+    with sync_factory() as session:
+        # query = select(Workers)
+        # query = select(Workers).options(joinedload(Workers.resume))
+        query = select(Workers).options(selectinload(Workers.resume))
+
+        result = session.execute(query)
+        res = result.scalars().all()
+
+        worker_1 = res[0].resume
+        print(worker_1)
+
+        worker_2 = res[1].resume
+        print(worker_2)
+
+
+# INSERT INTO customers (id, name, city, email, active) VALUES (1, 'Анна', 'Москва', 'anna@mail.ru', 1), (2, 'Борис', 'Казань', NULL, 1), (3, 'Вера', 'Москва', 'vera@mail.ru', 0), (4, 'Глеб', 'Тула', NULL, 1);
+# INSERT INTO products (id, name, category, price, stock, discount) VALUES (1, 'Абрикос', 'fruit', 150, 4, 0.2), (2, 'Банан', 'fruit', 60, 0, 0), (3, 'Ноутбук', 'electronics', 1200, 3, 0.05), (4, 'Лампа', 'home', 300, 7, NULL), (5, 'Апельсин', 'fruit', 100, 10, 0.1);
+# INSERT INTO orders (id, customer_id, order_date, status) VALUES (1, 1, '2026-01-10', 'completed'), (2, 2, '2026-01-15', 'pending'), (3, 1, '2026-02-02', 'completed'), (4, 3, '2026-02-10', 'cancelled');
+# INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES (1, 1, 2, 140), (1, 4, 1, 300), (2, 3, 1, 1200), (3, 5, 3, 90), (4, 2, 5, 60);
+
+
+def create_products():
+    with sync_factory() as session:
+        products_1 = Products(id=1, name='Абрикос', category='fruit', price=150, stock=4, discount=0.2)
+        products_2 = Products(id=2, name='Банан', category='fruit', price=60, stock=0, discount=0)
+        products_3 = Products(id=3, name='Ноутбук', category='electronics', price=1200, stock=3, discount=0.05)
+        products_4 = Products(id=4, name='Лампа', category='home', price=300, stock=7, discount=None)
+        products_5 = Products(id=5, name='Апельсин', category='fruit', price=100, stock=10, discount=0.1)
+
+        session.add_all([products_1, products_2, products_3, products_4, products_5])
+        session.commit()
+
+
+def create_customers():
+    with sync_factory() as session:
+        customer_1 = Customers(id=1, name='Анна', city='Москва', email='anna@mail.ru', active=1)
+        customer_2 = Customers(id=2, name='Борис', city='Казань', email=None, active=1)
+        customer_3 = Customers(id=3, name='Вера', city='Москва', email='vera@mail.ru', active=0)
+        customer_4 = Customers(id=4, name='Глеб', city='Тула', email=None, active=1)
+
+        session.add_all([customer_1, customer_2, customer_3, customer_4])
+        session.commit()
+
+
+def products_in_range():
+    with sync_factory() as session:
+        query = select(
+            Products.id, 
+            Products.name, 
+            Products.price
+        ).where(and_(
+            Products.price >= 100,
+            Products.price <= 500
+        )).order_by(Products.price, Products.id)
+
+        products = session.execute(query)
+        result = products.all()
+        print(f'result={result}')
+
+
+def products_by_categories():
+    with sync_factory() as session:
+        query = select(
+            Products.name,
+            Products.category
+        ).where(or_(
+            Products.category == 'fruit',
+            Products.category == 'home'
+        )).order_by(Products.category, Products.name)
+
+        products = session.execute(query)
+        result = products.all()
+        print(f'result={result}')
+
+
+def products_startwith_A():
+    with sync_factory() as session:
+        query = select(
+            Products.id, Products.name
+        ).where(Products.name.like("А%")).order_by(Products.id)
+        products = session.execute(query)
+        result = products.all()
+        print(f'result={result}')
+
+
+def products_without_discount():
+    with sync_factory() as session:
+        query = select(
+            Products.id, Products.name
+        ).where(Products.discount.is_(None)).order_by(Products.id)
+        products = session.execute(query)
+        result = products.all()
+        print(f'result={result}')
+
+
+def get_unique_city():
+    with sync_factory() as session:
+        query = select(Customers.city.label("city")).distinct().order_by(Customers.city)
+        cities = session.execute(query)
+        result = cities.scalars().all()
+        print(f'result={result}')
+
+
+def top_three_products_by_price():
+    with sync_factory() as session:
+        query = select(Products.name, Products.price).order_by(Products.price.desc()).limit(3)
+        top = session.execute(query)
+        result = top.all()
+        print(f'result={result}')
+
+    
