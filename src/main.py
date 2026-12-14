@@ -18,7 +18,12 @@ from orm import (
     price_after_discount,
     status_stock,
     reserve_email,
-    create_departments
+    create_departments,
+    create_employees,
+    count_employees,
+    avg_salary,
+    count_active_and_inactive,
+    employees_by_years
 )
 
 # create_tables()
@@ -37,6 +42,7 @@ create_tables()
 create_products()
 create_customers()
 create_departments()
+create_employees()
 # products_in_range()
 # products_by_categories()
 # products_startwith_A()
@@ -46,4 +52,8 @@ create_departments()
 # total_price_stock()
 # price_after_discount()
 # status_stock()
-reserve_email()
+# reserve_email()
+# count_employees()
+# avg_salary()
+# count_active_and_inactive()
+employees_by_years()

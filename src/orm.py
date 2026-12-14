@@ -1,6 +1,6 @@
 from sqlalchemy import text, select, func, Integer, cast, and_, or_, Numeric, Float, case
 from database import async_engine, sync_engine, sync_factory
-from models import metadata_obj, workers_table, Workers, Base, Resume, Products, Customers, Department
+from models import metadata_obj, workers_table, Workers, Base, Resume, Products, Customers, Department, Employees
 from sqlalchemy import insert
 from sqlalchemy.orm import aliased, joinedload, selectinload
  
@@ -163,7 +163,14 @@ def lazy_get_workers_with_resume():
 # INSERT INTO order_items (order_id, product_id, quantity, unit_price) VALUES (1, 1, 2, 140), (1, 4, 1, 300), (2, 3, 1, 1200), (3, 5, 3, 90), (4, 2, 5, 60);
 
 # INSERT INTO departments (id, name) VALUES (1, 'IT'), (2, 'HR'), (3, 'Sales'), (4, 'Support');
-# INSERT INTO employees (id, name, department_id, manager_id, salary, hire_date, active, city) VALUES (1, 'Антон', 1, NULL, 120000, '2020-02-10', 1, 'Москва'), (2, 'Белла', 2, NULL, 90000, '2019-06-01', 1, 'Казань'), (3, 'Вадим', 3, NULL, 110000, '2021-03-15', 1, 'Москва'), (4, 'Галина', 1, 1, 80000, '2022-09-20', 1, 'Тула'), (5, 'Денис', 1, 1, 80000, '2023-01-11', 0, 'Москва'), (6, 'Елена', 3, 3, 70000, '2024-04-05', 1, 'Казань'), (7, 'Жора', NULL, NULL, 60000, '2025-05-01', 1, 'Пермь');
+# INSERT INTO employees (id, name, department_id, manager_id, salary, hire_date, active, city) VALUES 
+# (1, 'Антон', 1, NULL, 120000, '2020-02-10', 1, 'Москва'), 
+# (2, 'Белла', 2, NULL, 90000, '2019-06-01', 1, 'Казань'), 
+# (3, 'Вадим', 3, NULL, 110000, '2021-03-15', 1, 'Москва'), 
+# (4, 'Галина', 1, 1, 80000, '2022-09-20', 1, 'Тула'), 
+# (5, 'Денис', 1, 1, 80000, '2023-01-11', 0, 'Москва'), 
+# (6, 'Елена', 3, 3, 70000, '2024-04-05', 1, 'Казань'), 
+# (7, 'Жора', NULL, NULL, 60000, '2025-05-01', 1, 'Пермь');
 
 
 def create_products():
@@ -202,7 +209,79 @@ def create_departments():
 
 def create_employees():
     with sync_factory() as session:
-        pass
+        emp_1 = Employees(
+            id=1, 
+            name='Антон', 
+            department_id=1, 
+            manager_id=None, 
+            salary=120000, 
+            hire_date='2020-02-10', 
+            active=1, 
+            city='Москва'
+        )
+        emp_2 = Employees(
+            id=2, 
+            name='Белла', 
+            department_id=2, 
+            manager_id=None, 
+            salary=90000, 
+            hire_date='2019-06-01', 
+            active=1, 
+            city='Казань'
+        )
+        emp_3 = Employees(
+            id=3, 
+            name='Вадим', 
+            department_id=3, 
+            manager_id=None, 
+            salary=110000, 
+            hire_date='2021-03-15', 
+            active=1, 
+            city='Москва'
+        )
+        emp_4 = Employees(
+            id=4, 
+            name='Галина', 
+            department_id=1, 
+            manager_id=1, 
+            salary=80000, 
+            hire_date='2022-09-20', 
+            active=1, 
+            city='Тула'
+        )
+        emp_5 = Employees(
+            id=5, 
+            name='Денис', 
+            department_id=1, 
+            manager_id=1, 
+            salary=80000, 
+            hire_date='2023-01-11', 
+            active=0, 
+            city='Москва'
+        )
+        emp_6 = Employees(
+            id=6, 
+            name='Елена', 
+            department_id=3, 
+            manager_id=3, 
+            salary=70000, 
+            hire_date='2024-04-05', 
+            active=1, 
+            city='Казань'
+        )
+        emp_7 = Employees(
+            id=7, 
+            name='Жора', 
+            department_id=None, 
+            manager_id=None, 
+            salary=60000, 
+            hire_date='2025-05-01', 
+            active=1, 
+            city='Пермь'
+        )
+
+        session.add_all([emp_1, emp_2, emp_3, emp_4, emp_5, emp_6, emp_7])
+        session.commit()
 
 
 
@@ -326,6 +405,49 @@ def reserve_email():
         result = email.all()
         print(f'result={result}')
 
+
+def count_employees():
+    with sync_factory() as session:
+        query = select(func.count(Employees.id).label("employee_count"))
+        count_employees = session.execute(query)
+        result = count_employees.scalars().one()
+        print(f'result={result}')
+
+
+def avg_salary():
+    with sync_factory() as session:
+        query = select(func.round(func.avg(Employees.salary), 2).label("average_salary")).where(Employees.active == 1)
+        avg = session.execute(query)
+        result = avg.scalar()
+        print(f'result={result}')
+
+
+def count_active_and_inactive():
+    with sync_factory() as session:
+        subquery = (
+            select(func.count(Employees.active).label("active_count")).where(Employees.active == 1).scalar_subquery()
+        )
+        query = (
+            select(
+                func.count(Employees.active).label("inactive_count"),
+                subquery
+            ).where(Employees.active == 0)
+        )
+        counts = session.execute(query)
+        result = counts.one()
+        print(f'result={result}')
+
+
+def employees_by_years():
+    with sync_factory() as session:
+        query = select(
+            func.left(Employees.hire_date, 4).label("hire_year"),
+            func.count(Employees.id).label("employee_count")
+        ).group_by("hire_year").order_by("hire_year")
+
+        by_year = session.execute(query)
+        result = by_year.all()
+        print(f'result={result}')
 
 
 
